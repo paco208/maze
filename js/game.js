@@ -28,6 +28,9 @@
   const SPR = 24, FRAMES = 4;
 
   const MANUAL_SPEED = 12;  // celic na sekundo pri ročni vožnji
+  // Kratek pritisk iz mirovanja = 1 korak. Ta prvi korak traja HOLD_DELAY ms; če je tipka
+  // ob koncu še pritisnjena, gre to za držanje in motor brez ustavljanja pelje naprej.
+  const HOLD_DELAY = 140;
   const SCAN_TIME = 1.2;    // trajanje animacije iskanja (s)
 
   const ui = {
@@ -135,12 +138,15 @@
   }
 
   // ---------- vnos ----------
-  const held = []; // trenutno držane smeri
+  const held = [];              // trenutno držane smeri
+  const pressedAt = new Map();   // kdaj je bila smer pritisnjena
 
   function press(dir) {
     const i = held.indexOf(dir);
     if (i >= 0) held.splice(i, 1);
     held.push(dir);
+    // med vožnjo (npr. zavoj) pritisk velja takoj, iz mirovanja pa šele po pragu
+    pressedAt.set(dir, performance.now() - (S.move ? HOLD_DELAY : 0));
     manualInput(dir);
   }
 
@@ -200,9 +206,16 @@
       beginMove(S.plan.shift(), t0);
     } else if (S.phase === "manual") {
       const tap = S.queue.shift();
-      const dir = tap || held[held.length - 1];
+      let dir = tap;
+      if (!dir) {
+        const h = held[held.length - 1];
+        if (h && performance.now() - pressedAt.get(h) >= HOLD_DELAY - 25) dir = h;
+      }
       if (!dir) return;
-      if (canMove(S.pos, dir)) beginMove([S.pos[0] + dir[0], S.pos[1] + dir[1]], t0);
+      if (canMove(S.pos, dir)) {
+        beginMove([S.pos[0] + dir[0], S.pos[1] + dir[1]], t0);
+        S.move.first = tap && !S.lastMoveAt; // začetek iz mirovanja
+      }
       else if (tap) { S.shake = 1; Sound.bump(); }
     }
   }
@@ -260,7 +273,8 @@
     if (!S.move && running()) nextMove(0);
 
     if (S.move && running()) {
-      const speed = S.phase === "manual" ? MANUAL_SPEED : +ui.speed.value;
+      const speed = S.phase !== "manual" ? +ui.speed.value
+        : S.move.first ? 1000 / HOLD_DELAY : MANUAL_SPEED;
       S.move.t += dt * speed;
       const dr = S.move.to[0] - S.move.from[0];
       const dc = S.move.to[1] - S.move.from[1];
@@ -273,7 +287,9 @@
         // preostanek premika prenesemo v naslednjo celico, da ni sunka
         const extra = S.move.t - 1;
         finishMove();
+        S.lastMoveAt = true;
         if (running()) nextMove(extra);
+        if (!S.move) S.lastMoveAt = false;
       }
     }
 
