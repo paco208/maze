@@ -135,6 +135,19 @@
   }
 
   // ---------- vnos ----------
+  const held = []; // trenutno držane smeri
+
+  function press(dir) {
+    const i = held.indexOf(dir);
+    if (i >= 0) held.splice(i, 1);
+    held.push(dir);
+    manualInput(dir);
+  }
+
+  function release(dir) {
+    const i = held.indexOf(dir);
+    if (i >= 0) held.splice(i, 1);
+  }
   function manualInput(dir) {
     if (S.phase === "done") return;
     if ((S.phase === "drive" || S.phase === "scan") && !S.paused) return;
@@ -146,7 +159,7 @@
       S.phase = "manual";
       updateUI();
     }
-    if (S.queue.length < 2) S.queue.push(dir);
+    if (S.queue.length < 1) S.queue.push(dir);
   }
 
   function toggleAuto() {
@@ -180,11 +193,25 @@
   }
 
   // ---------- premikanje ----------
-  function beginMove(to) {
+  // Naslednji korak: autopilot vzame iz načrta, ročna vožnja najprej kratek pritisk,
+  // sicer smer tipke, ki je trenutno pritisnjena (zadnja pritisnjena ima prednost).
+  function nextMove(t0) {
+    if (S.phase === "drive" && S.plan.length) {
+      beginMove(S.plan.shift(), t0);
+    } else if (S.phase === "manual") {
+      const tap = S.queue.shift();
+      const dir = tap || held[held.length - 1];
+      if (!dir) return;
+      if (canMove(S.pos, dir)) beginMove([S.pos[0] + dir[0], S.pos[1] + dir[1]], t0);
+      else if (tap) { S.shake = 1; Sound.bump(); }
+    }
+  }
+
+  function beginMove(to, t0 = 0) {
     const r = S.route;
     const erase = S.phase === "manual" || S.algo !== "left";
     const back = erase && r.length >= 2 && same(r[r.length - 2], to);
-    S.move = { from: S.pos, to, t: 0, back };
+    S.move = { from: S.pos, to, t: t0, back };
     S.timerOn = true;
   }
 
@@ -229,18 +256,10 @@
       if (S.scanFade === 0) S.scan = null;
     }
 
-    const running = S.phase === "manual" || (S.phase === "drive" && !S.paused);
-    if (!S.move && running) {
-      if (S.phase === "drive" && S.plan.length) {
-        beginMove(S.plan.shift());
-      } else if (S.phase === "manual" && S.queue.length) {
-        const dir = S.queue.shift();
-        if (canMove(S.pos, dir)) beginMove([S.pos[0] + dir[0], S.pos[1] + dir[1]]);
-        else { S.shake = 1; Sound.bump(); }
-      }
-    }
+    const running = () => S.phase === "manual" || (S.phase === "drive" && !S.paused);
+    if (!S.move && running()) nextMove(0);
 
-    if (S.move && running) {
+    if (S.move && running()) {
       const speed = S.phase === "manual" ? MANUAL_SPEED : +ui.speed.value;
       S.move.t += dt * speed;
       const dr = S.move.to[0] - S.move.from[0];
@@ -250,7 +269,12 @@
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
       S.heading += diff * Math.min(1, dt * 18);
       if (Math.random() < dt * 40) spark();
-      if (S.move.t >= 1) finishMove();
+      if (S.move.t >= 1) {
+        // preostanek premika prenesemo v naslednjo celico, da ni sunka
+        const extra = S.move.t - 1;
+        finishMove();
+        if (running()) nextMove(extra);
+      }
     }
 
     if (S.timerOn && S.phase !== "done" && !S.paused && S.phase !== "idle") S.elapsed += dt;
@@ -550,10 +574,12 @@
   window.addEventListener("keydown", (e) => {
     const tag = e.target.tagName;
     if (tag === "INPUT" || tag === "SELECT") return;
-    if (KEYMAP[e.code]) { e.preventDefault(); manualInput(KEYMAP[e.code]); }
+    if (KEYMAP[e.code]) { e.preventDefault(); if (!e.repeat) press(KEYMAP[e.code]); }
     else if (e.code === "Space") { e.preventDefault(); if (!e.repeat) toggleAuto(); }
     else if (e.code === "KeyR") reset();
   });
+  window.addEventListener("keyup", (e) => { if (KEYMAP[e.code]) release(KEYMAP[e.code]); });
+  window.addEventListener("blur", () => { held.length = 0; });
 
   // potegi s prstom po labirintu
   let touch = null;
@@ -566,8 +592,11 @@
     manualInput(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? RIGHT : LEFT) : (dy > 0 ? DOWN : UP));
   });
   const DPAD = { up: UP, right: RIGHT, down: DOWN, left: LEFT };
-  document.querySelectorAll(".dpad button").forEach((b) =>
-    b.addEventListener("pointerdown", (e) => { e.preventDefault(); manualInput(DPAD[b.dataset.dir]); }));
+  document.querySelectorAll(".dpad button").forEach((b) => {
+    const dir = DPAD[b.dataset.dir];
+    b.addEventListener("pointerdown", (e) => { e.preventDefault(); press(dir); });
+    ["pointerup", "pointerleave", "pointercancel"].forEach((ev) => b.addEventListener(ev, () => release(dir)));
+  });
 
   new ResizeObserver(resize).observe(wrap);
   if (document.fonts) document.fonts.ready.then(resize);
