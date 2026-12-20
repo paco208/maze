@@ -1,4 +1,4 @@
-# NEON KURIR // Labirint
+# PATHFINDER // Labirint
 
 Projektna naloga 3: HTML5 labirint v cyberpunk slogu. Neonski kurir na motorju dostavi podatkovni paket od vhoda do izhoda, pot za njim pa se pobarva s svetlečo sledjo.
 
