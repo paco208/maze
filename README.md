@@ -2,6 +2,8 @@
 
 Projektna naloga 3: HTML5 labirint v cyberpunk slogu. Neonski kurir na motorju dostavi podatkovni paket od vhoda do izhoda, pot za njim pa se pobarva s svetlečo sledjo.
 
+Link do projekta: [https://paco208.github.io/maze/]((https://paco208.github.io/maze/))
+
 ## Kaj zna
 
 - **Potovanje lika od začetka do cilja**: animiran sprite (4 sličice), ki se gladko obrača v smer vožnje.
